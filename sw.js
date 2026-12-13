@@ -1,5 +1,5 @@
 // 20261213a — always fresh, clears all old caches
-const CACHE = 'soiree-hq-20261124a';
+const CACHE = 'soiree-hq-20261213a';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys()
