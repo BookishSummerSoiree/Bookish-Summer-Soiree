@@ -196,6 +196,23 @@ function showAuthorTodo(id) {
     <div class="m-actions"><button class="btn" onclick="closeModal()">Close</button></div>`);
 }
 
+// What the author told Author Info: Yes / No / Undecided for each plan.
+function planPill(v, count) {
+  if (v === undefined || v === null) return '<span style="color:var(--text3)">no answer yet</span>';
+  const map = {yes:['Yes','var(--green)'], no:['No','var(--text3)'], undecided:['Undecided','#b7791f']};
+  const m = map[v] || map.undecided;
+  return `<strong style="color:${m[1]}">${m[0]}${v==='yes' && count!==undefined ? ' ('+(+count||0)+')' : ''}</strong>`;
+}
+function plansBlock(p) {
+  const line = (lbl, html) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0"><span style="color:var(--text2)">${lbl}</span>${html}</div>`;
+  return `<div style="border-top:.5px solid var(--border);border-bottom:.5px solid var(--border);padding:6px 0;margin-bottom:10px">
+    ${line('Pre-selling books', planPill(p && p.presale))}
+    ${line('Selling books @ Soirée', planPill(p && p.atEvent))}
+    ${line('Swag', planPill(p && p.swag))}
+    ${line('Donating prizes', planPill(p && p.prizes, p && p.prizeCount))}
+  </div>`;
+}
+
 function authorDetail(a, idx) {
   const isQA = a.role==='Q&A'||a.role==='Both';
   const p = authorProgress(a);
@@ -224,6 +241,7 @@ function authorDetail(a, idx) {
         ${box('swagSent','SWAG sent', noSwag ? {off:true,note:'not sending'} : {})}
       </div>
     </div>
+    ${plansBlock(p)}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <div>
         <div style="font-size:10px;color:var(--text3);margin-bottom:2px">Status</div>

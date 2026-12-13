@@ -1,4 +1,4 @@
-// 20260814h — always fresh, clears all old caches
+// 20261213a — always fresh, clears all old caches
 const CACHE = 'soiree-hq-20261124a';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
