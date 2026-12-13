@@ -41,6 +41,59 @@ function byLastName(arr) {
   });
 }
 
+// ── Fill the plans (pre-selling, at Soirée, swag, prizes) from what authors saved in Author Info ──
+let _plansFetchedAt = 0, _plansRunning = false;
+const _DON_UNDECIDED = "I don't know what prizes I'll donate, but I know how many";
+function plansFromData(d) {
+  d = d || {};
+  const yn = (v, yes, no) => v === yes ? 'yes' : (v === no ? 'no' : 'undecided');
+  const out = {
+    presale: yn(d.preorderPlan, 'Yes', 'No'),
+    atEvent: yn(d.sellingPlan, 'I plan to sell books at the Soirée', "I won't be selling books at the Soirée"),
+    swag:    yn(d.swagPlan, "I'd love to get some of my swag in the totes!", "I'll pass on adding swag to the totes."),
+    prizes:  yn(d.prizesPlan, "I'd love to donate some prizes!", "I'll pass on donating prizes."),
+    prizeCount: 0
+  };
+  if (out.prizes === 'yes') {
+    const list = (d.donatedBooksList || []).filter(e => e && String(e.title||'').trim());
+    let n = list.reduce((t,e) => t + Math.max(1, parseInt(e.qty,10) || 1), 0);
+    if (!list.length && d.donationKnowledge === _DON_UNDECIDED) n = Math.min(parseInt(d.donatedCount,10) || 0, 200);
+    out.prizeCount = n;
+  }
+  return out;
+}
+async function refreshPlansFromAuthorInfo(force) {
+  if (_plansRunning || !window.FIREBASE_DB_URL || !window.PRESALES_API_URL) return;
+  if (!force && Date.now() - _plansFetchedAt < 10 * 60 * 1000) return;
+  _plansRunning = true; _plansFetchedAt = Date.now();
+  let changed = false;
+  try {
+    const authors = (S.authors || []).filter(a => a && a.name);
+    for (let i = 0; i < authors.length; i += 4) {
+      await Promise.all(authors.slice(i, i + 4).map(async a => {
+        try {
+          const r = await fetch(window.PRESALES_API_URL + '?action=getAuthorData&authorName=' + encodeURIComponent(a.name));
+          const j = await r.json();
+          if (!j || !j.success || !j.exists) return;
+          const slug = authorSlug(a.name);
+          const plans = Object.assign(plansFromData(j.data), {plansAt: Date.now()});
+          await fetch(window.FIREBASE_DB_URL + '/authorProgress/' + slug + '.json', {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(plans)
+          });
+          const cur = _progress[slug] || {};
+          if (JSON.stringify([cur.presale,cur.atEvent,cur.swag,cur.prizes,cur.prizeCount]) !== JSON.stringify([plans.presale,plans.atEvent,plans.swag,plans.prizes,plans.prizeCount])) changed = true;
+          _progress[slug] = Object.assign({}, cur, plans);
+        } catch (e) {}
+      }));
+    }
+  } finally {
+    _plansRunning = false;
+    const el = document.activeElement;
+    const typing = el && /^(TEXTAREA|INPUT|SELECT)$/.test(el.tagName) && el.closest('#authors-content');
+    if (changed && !typing) renderAuthors();
+  }
+}
+
 function renderAuthors() {
   const el = document.getElementById('authors-content');
   if (!el) return;
@@ -182,7 +235,7 @@ function showAuthorTodo(id) {
       <i class="ti ti-${ok?'circle-check':'circle'}" style="font-size:16px;margin-top:1px;color:${ok?'var(--green)':'var(--amber, #b7791f)'}"></i>
       <span style="${ok?'color:var(--text2)':''}">${escHtml(it.l)}</span></div>`;
   let body;
-  if (!p) {
+  if (!p || p.total === undefined) {
     body = '<div style="font-size:13px;color:var(--text2);padding:8px 0">This author hasn\u2019t started their info form yet.</div>';
   } else if (!list) {
     body = `<div style="font-size:13px;color:var(--text2);padding:8px 0">They have ${p.done} of ${p.total} required items done. The list of which ones will show up the next time this author opens or saves their info form.</div>`;
@@ -204,12 +257,12 @@ function planPill(v, count) {
   return `<strong style="color:${m[1]}">${m[0]}${v==='yes' && count!==undefined ? ' ('+(+count||0)+')' : ''}</strong>`;
 }
 function plansBlock(p) {
-  const line = (lbl, html) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0"><span style="color:var(--text2)">${lbl}</span>${html}</div>`;
-  return `<div style="border-top:.5px solid var(--border);border-bottom:.5px solid var(--border);padding:6px 0;margin-bottom:10px">
-    ${line('Pre-selling books', planPill(p && p.presale))}
-    ${line('Selling books @ Soirée', planPill(p && p.atEvent))}
-    ${line('Swag', planPill(p && p.swag))}
-    ${line('Donating prizes', planPill(p && p.prizes, p && p.prizeCount))}
+  const cell = (lbl, html) => `<div style="min-width:0"><div style="font-size:10px;color:var(--text3)">${lbl}</div><div style="font-size:12px">${html}</div></div>`;
+  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border-top:.5px solid var(--border);border-bottom:.5px solid var(--border);padding:6px 0;margin-bottom:10px">
+    ${cell('Pre-selling books', planPill(p && p.presale))}
+    ${cell('Selling books @ Soirée', planPill(p && p.atEvent))}
+    ${cell('Swag', planPill(p && p.swag))}
+    ${cell('Donating prizes', planPill(p && p.prizes, p && p.prizeCount))}
   </div>`;
 }
 
@@ -230,7 +283,7 @@ function authorDetail(a, idx) {
       <div>
         <div style="${row}">
           <i class="ti ti-${todoDone?'circle-check':'list-check'}" style="font-size:14px;color:${todoDone?'var(--green)':'var(--text3)'}"></i>
-          <span${p ? ` onclick="showAuthorTodo('${a.id}')" style="cursor:pointer;border-bottom:1px dotted var(--text3)" title="Tap to see which items"` : ''}>To-Do list: <strong style="color:${todoDone?'var(--green)':'var(--text)'}">${p ? p.done+'/'+p.total : '—'}</strong>${p ? ' <i class="ti ti-list-details" style="font-size:12px;color:var(--text3)"></i>' : ' <span style="font-size:10px;color:var(--text3)">not started</span>'}</span>
+          <span${(p && p.total !== undefined) ? ` onclick="showAuthorTodo('${a.id}')" style="cursor:pointer;border-bottom:1px dotted var(--text3)" title="Tap to see which items"` : ''}>To-Do list: <strong style="color:${todoDone?'var(--green)':'var(--text)'}">${p ? p.done+'/'+p.total : '—'}</strong>${p ? ' <i class="ti ti-list-details" style="font-size:12px;color:var(--text3)"></i>' : ' <span style="font-size:10px;color:var(--text3)">not started</span>'}</span>
         </div>
         ${box('ticket','Ticket purchased')}
         ${box('multiAuthor','Multi-author story',{note:'auto'})}
@@ -537,6 +590,7 @@ function joinStoryPart(p) {
 }
 
 function syncStoryFromFirebase(force) {
+  setTimeout(() => refreshPlansFromAuthorInfo(false), 1500);
   if (!window.FIREBASE_DB_URL || _storyLoading) return;
   if (!force && Date.now() - _storyFetchedAt < 15000) return;
   _storyLoading = true;
