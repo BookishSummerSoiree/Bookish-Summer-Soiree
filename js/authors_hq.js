@@ -13,7 +13,32 @@ const AUTHOR_CHECKS = [
 // Progress reported by the Author Info app, keyed by the author's name slug.
 let _progress = {};
 function authorSlug(name) { return String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,'-'); }
-function authorProgress(a) { return _progress[authorSlug(a.name)] || null; }
+function _slugDist(a, b) {
+  if (Math.abs(a.length - b.length) > 4) return 99;
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// An author whose name was corrected after they started in Author Info has their
+// to-do progress filed under the old spelling; borrow it (display only) until they next save.
+function authorProgress(a) {
+  const slug = authorSlug(a.name);
+  const cur = _progress[slug] || null;
+  if (cur && cur.total !== undefined) return cur;
+  const taken = new Set((S.authors || []).map(x => authorSlug(x.name)));
+  let best = null, bestD = 99;
+  Object.keys(_progress || {}).forEach(k => {
+    const q = _progress[k];
+    if (k === slug || taken.has(k) || !q || q.total === undefined) return;
+    const d = _slugDist(slug, k);
+    if (d <= 4 && d < bestD) { best = q; bestD = d; }
+  });
+  return best ? Object.assign({}, best, cur || {}, {total: best.total, done: best.done, items: best.items || (cur && cur.items)}) : cur;
+}
 
 // What counts toward the "3/5" on the collapsed card.
 function authorTally(a) {
@@ -149,7 +174,7 @@ function renderAuthors() {
           <strong>Q&amp;A:</strong> ${qnaConfirmed.length} confirmed, ${qnaNeeded} needed, ${qnaAsked.length} asked &nbsp;·&nbsp;
           <strong>Book Signing:</strong> ${sigConf.length} confirmed, ${sigNeeded} needed, ${sigAsked.length} asked
         </div>
-        ${(function(){ const conf = all.filter(a=>a.status==='Confirmed'); const known = conf.filter(a=>{const q=authorProgress(a); return q && q.plansAt;}); if(!known.length) return ''; const miss = conf.filter(a=>{const q=authorProgress(a); return !(q && q.bingo);}); return '<div style="font-size:11px;color:var(--text2);margin-top:2px"><strong>BINGO book:</strong> '+(conf.length-miss.length)+' of '+conf.length+' confirmed authors'+(miss.length?' · still missing: '+miss.map(a=>escHtml(a.name)).join(', '):' · everyone is in!')+'</div>'; })()}
+        ${(function(){ const conf = all.filter(a=>a.status==='Confirmed'); const known = conf.filter(a=>{const q=authorProgress(a); return q && q.plansAt;}); if(!known.length) return ''; const miss = conf.filter(a=>{const q=authorProgress(a); return !(q && q.bingo && !/^(tbd|tba|n\/a|none|idk|\?+|todo)\.?$/i.test(q.bingo.trim()));}); return '<div style="font-size:11px;color:var(--text2);margin-top:2px"><strong>BINGO book:</strong> '+(conf.length-miss.length)+' of '+conf.length+' confirmed authors'+(miss.length?' · still missing: '+miss.map(a=>escHtml(a.name)).join(', '):' · everyone is in!')+'</div>'; })()}
       </div>
       <button class="btn primary" onclick="openAddAuthorModal()"><i class="ti ti-user-plus"></i> Add author</button>
     </div>`;
@@ -265,7 +290,7 @@ function plansBlock(p) {
     ${cell('Selling books @ Soirée', planPill(p && p.atEvent))}
     ${cell('Swag', planPill(p && p.swag))}
     ${cell('Donating prizes', planPill(p && p.prizes, p && p.prizeCount))}
-    <div style="grid-column:1 / -1;min-width:0"><div style="font-size:10px;color:var(--text3)">BINGO book</div><div style="font-size:12px">${p && p.bingo ? escHtml(p.bingo) : (p && p.plansAt ? '<span style="color:var(--text3)">not added yet</span>' : '<span style="color:var(--text3)">no answer yet</span>')}</div></div>
+    <div style="grid-column:1 / -1;min-width:0"><div style="font-size:10px;color:var(--text3)">BINGO book</div><div style="font-size:12px">${p && p.bingo ? escHtml(p.bingo) + (/^(tbd|tba|n\/a|none|idk|\?+|todo)\.?$/i.test(p.bingo.trim()) ? ' <span style="color:var(--amber,#b7791f);font-size:11px">(placeholder)</span>' : '') : (p && p.plansAt ? '<span style="color:var(--text3)">not added yet</span>' : '<span style="color:var(--text3)">no answer yet</span>')}</div></div>
   </div>`;
 }
 
@@ -275,6 +300,7 @@ function authorDetail(a, idx) {
   const noPrizes = !!(p && p.prizes === 'no');
   const noSwag   = !!(p && p.swag   === 'no');
   const todoDone = !!(p && p.total > 0 && p.done >= p.total);
+  const hasTodo = !!(p && p.total !== undefined);
   const row = 'display:flex;align-items:center;gap:6px;font-size:12px;min-height:22px';
   const box = (key, label, opts={}) => `<label style="${row};cursor:${opts.off?'default':'pointer'};${opts.off?'color:var(--text3)':''}">
       <input type="checkbox" ${a[key]&&!opts.off?'checked':''} ${opts.off?'disabled':''} style="accent-color:var(--purple)"
@@ -286,7 +312,7 @@ function authorDetail(a, idx) {
       <div>
         <div style="${row}">
           <i class="ti ti-${todoDone?'circle-check':'list-check'}" style="font-size:14px;color:${todoDone?'var(--green)':'var(--text3)'}"></i>
-          <span${(p && p.total !== undefined) ? ` onclick="showAuthorTodo('${a.id}')" style="cursor:pointer;border-bottom:1px dotted var(--text3)" title="Tap to see which items"` : ''}>To-Do list: <strong style="color:${todoDone?'var(--green)':'var(--text)'}">${p ? p.done+'/'+p.total : '—'}</strong>${p ? ' <i class="ti ti-list-details" style="font-size:12px;color:var(--text3)"></i>' : ' <span style="font-size:10px;color:var(--text3)">not started</span>'}</span>
+          <span${(p && p.total !== undefined) ? ` onclick="showAuthorTodo('${a.id}')" style="cursor:pointer;border-bottom:1px dotted var(--text3)" title="Tap to see which items"` : ''}>To-Do list: <strong style="color:${todoDone?'var(--green)':'var(--text)'}">${hasTodo ? p.done+'/'+p.total : '—'}</strong>${hasTodo ? ' <i class="ti ti-list-details" style="font-size:12px;color:var(--text3)"></i>' : ' <span style="font-size:10px;color:var(--text3)">not reported yet</span>'}</span>
         </div>
         ${box('ticket','Ticket purchased')}
         ${box('multiAuthor','Multi-author story',{note:'auto'})}
