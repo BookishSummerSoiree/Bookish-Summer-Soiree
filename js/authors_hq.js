@@ -52,7 +52,8 @@ function plansFromData(d) {
     atEvent: yn(d.sellingPlan, 'I plan to sell books at the Soirée', "I won't be selling books at the Soirée"),
     swag:    yn(d.swagPlan, "I'd love to get some of my swag in the totes!", "I'll pass on adding swag to the totes."),
     prizes:  yn(d.prizesPlan, "I'd love to donate some prizes!", "I'll pass on donating prizes."),
-    prizeCount: 0
+    prizeCount: 0,
+    bingo: String(d.bingoBook || '').trim().slice(0, 120)
   };
   if (out.prizes === 'yes') {
     const list = (d.donatedBooksList || []).filter(e => e && String(e.title||'').trim());
@@ -81,7 +82,7 @@ async function refreshPlansFromAuthorInfo(force) {
             method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(plans)
           });
           const cur = _progress[slug] || {};
-          if (JSON.stringify([cur.presale,cur.atEvent,cur.swag,cur.prizes,cur.prizeCount]) !== JSON.stringify([plans.presale,plans.atEvent,plans.swag,plans.prizes,plans.prizeCount])) changed = true;
+          if (JSON.stringify([cur.presale,cur.atEvent,cur.swag,cur.prizes,cur.prizeCount,cur.bingo]) !== JSON.stringify([plans.presale,plans.atEvent,plans.swag,plans.prizes,plans.prizeCount,plans.bingo])) changed = true;
           _progress[slug] = Object.assign({}, cur, plans);
         } catch (e) {}
       }));
@@ -148,6 +149,7 @@ function renderAuthors() {
           <strong>Q&amp;A:</strong> ${qnaConfirmed.length} confirmed, ${qnaNeeded} needed, ${qnaAsked.length} asked &nbsp;·&nbsp;
           <strong>Book Signing:</strong> ${sigConf.length} confirmed, ${sigNeeded} needed, ${sigAsked.length} asked
         </div>
+        ${(function(){ const conf = all.filter(a=>a.status==='Confirmed'); const known = conf.filter(a=>{const q=authorProgress(a); return q && q.plansAt;}); if(!known.length) return ''; const miss = conf.filter(a=>{const q=authorProgress(a); return !(q && q.bingo);}); return '<div style="font-size:11px;color:var(--text2);margin-top:2px"><strong>BINGO book:</strong> '+(conf.length-miss.length)+' of '+conf.length+' confirmed authors'+(miss.length?' · still missing: '+miss.map(a=>escHtml(a.name)).join(', '):' · everyone is in!')+'</div>'; })()}
       </div>
       <button class="btn primary" onclick="openAddAuthorModal()"><i class="ti ti-user-plus"></i> Add author</button>
     </div>`;
@@ -263,6 +265,7 @@ function plansBlock(p) {
     ${cell('Selling books @ Soirée', planPill(p && p.atEvent))}
     ${cell('Swag', planPill(p && p.swag))}
     ${cell('Donating prizes', planPill(p && p.prizes, p && p.prizeCount))}
+    <div style="grid-column:1 / -1;min-width:0"><div style="font-size:10px;color:var(--text3)">BINGO book</div><div style="font-size:12px">${p && p.bingo ? escHtml(p.bingo) : (p && p.plansAt ? '<span style="color:var(--text3)">not added yet</span>' : '<span style="color:var(--text3)">no answer yet</span>')}</div></div>
   </div>`;
 }
 
